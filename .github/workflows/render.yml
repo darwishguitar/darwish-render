@@ -1,0 +1,28 @@
+name: darwish-render
+on:
+  schedule:
+    - cron: '17 */3 * * *'    # new Drive uploads every 3 hours
+  workflow_dispatch:
+    inputs:
+      max: { description: 'max new source files this run', default: '3' }
+permissions:
+  contents: write
+concurrency: { group: darwish-render, cancel-in-progress: false }
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-core >/dev/null && pip install -q edge-tts pillow
+      - name: logo from darwishguitar.com (if no assets/logo.png)
+        run: '[ -f assets/logo.png ] || curl -fsSL -o assets/logo.png https://darwishguitar.com/favicon.png || true'
+      - name: render new uploads
+        env: { LIST_URL: '${{ vars.LIST_URL }}' }
+        run: |
+          N="${{ github.event.inputs.max }}"; [ -z "$N" ] && N=3
+          python3 darwish.py ingest $N
+      - name: publish
+        if: always()
+        run: bash tools/publish.sh

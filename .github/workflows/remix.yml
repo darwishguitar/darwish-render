@@ -1,0 +1,35 @@
+name: darwish-remix
+on:
+  schedule:
+    - cron: '23 3 * * *'      # daily: new Shorts from new moments of Eran's existing videos (never-ending)
+    - cron: '53 9 * * *'      # backup time (GitHub cron can skip) – once-a-day guard below
+  workflow_dispatch:
+    inputs:
+      n: { description: 'how many Shorts', default: '4' }
+permissions:
+  contents: write
+concurrency: { group: darwish-render, cancel-in-progress: false }
+jobs:
+  remix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: once a day
+        id: g
+        run: |
+          T=$(date -u +%F)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(cat state/remix_last.txt 2>/dev/null)" = "$T" ]; then echo skip=1 >> $GITHUB_OUTPUT; else echo $T > state/remix_last.txt; fi
+      - name: tools
+        if: steps.g.outputs.skip != '1'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-core >/dev/null && pip install -q edge-tts pillow
+      - name: logo from darwishguitar.com (if no assets/logo.png)
+        run: '[ -f assets/logo.png ] || curl -fsSL -o assets/logo.png https://darwishguitar.com/favicon.png || true'
+      - name: remix
+        if: steps.g.outputs.skip != '1'
+        run: |
+          N="${{ github.event.inputs.n }}"; [ -z "$N" ] && N=4
+          python3 darwish.py remix $N
+      - name: publish
+        if: steps.g.outputs.skip != '1'
+        run: bash tools/publish.sh
