@@ -39,11 +39,12 @@ def probe(p):
     v = next((s for s in o['streams'] if s['codec_type'] == 'video'), None)
     if not v: return None
     w, h = int(v['width']), int(v['height'])
-    rot = int((v.get('tags') or {}).get('rotate', 0) or 0)
+    rot = -int((v.get('tags') or {}).get('rotate', 0) or 0)          # old tag is clockwise
     for sd in v.get('side_data_list') or []:
-        if 'rotation' in sd: rot = int(sd['rotation'])
-    if abs(rot) in (90, 270): w, h = h, w
-    return {'dur': float(o['format'].get('duration') or 0), 'w': w, 'h': h,
+        if 'rotation' in sd: rot = int(float(sd['rotation']))       # display matrix (counter-clockwise)
+    rot %= 360
+    if rot in (90, 270): w, h = h, w
+    return {'dur': float(o['format'].get('duration') or 0), 'w': w, 'h': h, 'rot': rot,
             'audio': any(s['codec_type'] == 'audio' for s in o['streams'])}
 
 
@@ -91,7 +92,7 @@ def end_card(w, h, secs=4.5):
     png = f'{TMP}/end_{w}x{h}.png'; im.save(png)
     voice = f'{TMP}/outro.mp3'
     if not os.path.exists(voice):
-        say = f"Darwish Guitar. {B['cta']}. WhatsApp: {B['phone_say']}. darwish guitar dot com."
+        say = f"Darwish Guitar. {B['cta']}. darwish guitar dot com."
         try: run(['edge-tts', '--voice', B['voice'], '--rate=-12%', '--text', say, '--write-media', voice])
         except Exception as e: print('tts skipped', e, file=sys.stderr); voice = None
     if voice and os.path.exists(voice):
@@ -121,15 +122,18 @@ def esc(p):
 def body(src, info, start, dur, w, h, title, dst):
     """one branded segment with the original audio"""
     lg = badge(); k = min(w, h) / 1080
-    t = txtfile('title', '\n'.join(textwrap.wrap(title, 22 if h > w else 30)))
+    lines = textwrap.wrap(title, 22 if h > w else 30)
+    fs = int((66 if h > w else 54) * k); ty = int(300 * k)
+    turn = {90: 'transpose=2,', 270: 'transpose=1,', 180: 'hflip,vflip,'}.get(info.get('rot', 0), '')
     b1 = txtfile('b1', f"{B['name']}  ·  {B['site']}"); b2 = txtfile('b2', f"{B['cta']}  ·  WhatsApp {B['phone']}")
     fade = f"alpha='if(lt(t,0.4),t/0.4,if(lt(t,5.6),1,max(0,(6.2-t)/0.6)))'"
-    vf = (f"[0:v]setsar=1,fps=30,split[a][b];"
+    tdraw = ''.join(f"drawtext=fontfile='{esc(SERIF)}':textfile='{esc(txtfile('t%d' % i, ln))}':fontsize={fs}:fontcolor=white:"
+                    f"x=(w-text_w)/2:y={ty + i * int(fs * 1.35)}:box=1:boxcolor=black@0.45:boxborderw={int(22 * k)}:{fade}," for i, ln in enumerate(lines))
+    vf = (f"[0:v]{turn}setsar=1,fps=30,split[a][b];"
           f"[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=28:2,eq=brightness=-0.2[bg];"
           f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease,eq=contrast=1.05:saturation=1.12[fg];"
           f"[bg][fg]overlay=(W-w)/2:(H-h)/2[v1];[1:v]scale={int(190 * k)}:-1[lg];[v1][lg]overlay=W-w-{int(40 * k)}:{int(60 * k)}[v2];"
-          f"[v2]drawtext=fontfile='{esc(SERIF)}':textfile='{esc(t)}':fontsize={int((66 if h > w else 54) * k)}:fontcolor=white:line_spacing={int(14 * k)}:"
-          f"x=(w-text_w)/2:y={int((300 if h > w else 300) * k)}:box=1:boxcolor=black@0.45:boxborderw={int(26 * k)}:{fade},"
+          f"[v2]{tdraw}"
           f"drawbox=x=0:y=ih-{int(250 * k)}:w=iw:h={int(150 * k)}:color=black@0.55:t=fill,"
           f"drawtext=fontfile='{esc(SERIF)}':textfile='{esc(b1)}':fontsize={int(46 * k)}:fontcolor={B['gold']}:x=(w-text_w)/2:y=h-{int(232 * k)},"
           f"drawtext=fontfile='{esc(SANS)}':textfile='{esc(b2)}':fontsize={int(36 * k)}:fontcolor=white:x=(w-text_w)/2:y=h-{int(160 * k)},"
@@ -139,7 +143,7 @@ def body(src, info, start, dur, w, h, title, dst):
                          f"afade=t=in:d=0.6,afade=t=out:st={max(0, dur - 1.6):.2f}:d=1.6[a]")
     else:
         a_in = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']; af = f'[2:a]atrim=0:{dur:.2f}[a]'
-    run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', f'{start:.2f}', '-t', f'{dur:.2f}', '-i', src, '-i', lg] + a_in +
+    run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-noautorotate', '-ss', f'{start:.2f}', '-t', f'{dur:.2f}', '-i', src, '-i', lg] + a_in +
         ['-filter_complex', vf + ';' + af, '-map', '[v]', '-map', '[a]', '-t', f'{dur:.2f}',
          '-c:v', 'libx264', '-preset', 'medium', '-crf', '21', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', dst])
 
