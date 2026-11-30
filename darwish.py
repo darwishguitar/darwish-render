@@ -229,12 +229,15 @@ def process(fid, name, path, st, rnd, new=True):
 
 
 def ingest(mx):
-    st = load(); files = [f for f in drive_list() if f['id'] not in st]
+    st = load(); seen = {(v.get('name'), v.get('size')) for v in st.values()}; files = []
+    for f in drive_list():          # skip duplicates (same name + size uploaded twice)
+        if f['id'] in st or (f['name'], f.get('size')) in seen: continue
+        seen.add((f['name'], f.get('size'))); files.append(f)
     print(len(files), 'new files', file=sys.stderr)
     for f in files[:mx]:
         rnd = random.Random(f['id']); p = f'{TMP}/src.mp4'
         try:
-            download(f['id'], p); process(f['id'], f['name'], p, st, rnd)
+            download(f['id'], p); process(f['id'], f['name'], p, st, rnd); st[f['id']]['size'] = f.get('size')
         except Exception as e:
             print('FAIL', f['name'], e, file=sys.stderr)
             st[f['id']] = {'name': f['name'], 'status': 'fail', 'err': str(e)[:200], 'tries': st.get(f['id'], {}).get('tries', 0) + 1}
