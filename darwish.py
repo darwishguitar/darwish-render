@@ -51,7 +51,13 @@ def probe(p):
 def badge():
     """assets/logo.png (Eran's real logo) if present, else a generated gold round stamp"""
     real = os.path.join(ASSETS, 'logo.png')
-    if os.path.exists(real): return real
+    if os.path.exists(real):
+        try:
+            from PIL import Image
+            im = Image.open(real); im.load()
+            p2 = f'{TMP}/logo_rgba.png'; im.convert('RGBA').save(p2); return p2
+        except Exception as e:
+            print('logo.png unusable, using generated badge:', e, file=sys.stderr)
     p = f'{TMP}/badge.png'
     if os.path.exists(p): return p
     from PIL import Image, ImageDraw, ImageFont
