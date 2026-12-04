@@ -151,7 +151,8 @@ def body(src, info, start, dur, w, h, title, dst):
 def finish(parts, dst, vkbps=None):
     """concat body + end card, final encode (faststart)"""
     n = len(parts); ins = sum((['-i', p] for p in parts), [])
-    fc = ''.join(f'[{i}:v]setsar=1,fps=30,format=yuv420p[v{i}];[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo[a{i}];' for i in range(n))
+    i0 = probe(parts[0]); W, H = i0['w'], i0['h']   # 4.12: every part is fitted to the first one's size (a size mismatch made concat fail)
+    fc = ''.join(f'[{i}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{i}];[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo[a{i}];' for i in range(n))
     fc += ''.join(f'[v{i}][a{i}]' for i in range(n)) + f'concat=n={n}:v=1:a=1[v][a]'
     rate = ['-crf', '22', '-maxrate', '8M', '-bufsize', '16M'] if not vkbps else ['-b:v', f'{vkbps}k', '-maxrate', f'{int(vkbps * 1.3)}k', '-bufsize', f'{vkbps * 2}k']
     run(['ffmpeg', '-nostdin', '-v', 'error', '-y'] + ins + ['-filter_complex', fc, '-map', '[v]', '-map', '[a]',
