@@ -7,6 +7,8 @@ for i in 1 2 3 4 5; do
   git add state || true; git commit -qm "state $(date -u +%F-%T)" || break
   git push -q origin HEAD:main && break; git pull -q --rebase origin main
 done
+# 26.12: drop empty or broken videos so they are never published
+for f in out/*.mp4; do [ -e "$f" ] || continue; { [ -s "$f" ] && { ! command -v ffprobe >/dev/null || ffprobe -v error "$f" >/dev/null 2>&1; }; } || rm -f "$f" "${f%.mp4}.json"; done
 ls out/*.mp4 >/dev/null 2>&1 || { echo "nothing new"; exit 0; }
 mkdir -p /tmp/o && cp out/* /tmp/o/
 if ! git ls-remote --exit-code --heads origin out >/dev/null 2>&1; then
